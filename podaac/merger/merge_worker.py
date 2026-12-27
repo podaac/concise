@@ -52,7 +52,7 @@ def max_var_memory(file_list: list[Path], var_info: dict, max_dims) -> int:
                 ds_var = ds_group.variables.get(var_name)
 
                 if ds_var is None:
-                    target_shape = tuple(max_dims[f'/{dim}'] for dim in var_meta.dim_order)
+                    target_shape = max_var_shape(var_meta, max_dims)
                     var_size = math.prod(target_shape) * var_meta.datatype.itemsize
                     max_var_mem = max(var_size, max_var_mem)
                 else:
@@ -143,9 +143,7 @@ def _run_single_core(merged_dataset: nc.Dataset,
                     continue
 
                 if ds_var is None:
-                    fill_value = var_meta.fill_value
-                    target_shape = tuple(max_dims[f'/{dim}'] for dim in var_meta.dim_order)
-                    merged_var[i] = np.full(target_shape, fill_value)
+                    merged_var[i] = missing_var_data(var_meta, max_dims)
                     continue
 
                 resized = resize_var(ds_var, var_meta, max_dims)
@@ -289,9 +287,7 @@ def _run_worker(in_queue, out_queue, max_dims, var_info, memory_limit, lock):
                 ds_var = ds_group.variables.get(var_name)
 
                 if ds_var is None:
-                    fill_value = var_meta.fill_value
-                    target_shape = tuple(max_dims[f'/{dim}'] for dim in var_meta.dim_order)
-                    resized_arr = np.full(target_shape, fill_value)
+                    resized_arr = missing_var_data(var_meta, max_dims)
                 else:
                     resized_arr = resize_var(ds_var, var_meta, max_dims)
 
@@ -331,6 +327,54 @@ def _check_exit(processes: list):
                 processes.remove(process)
             else:
                 raise RuntimeError(f'Merging failed - exit code: {process.exitcode}')
+
+
+def max_var_shape(var_info, max_dims: dict) -> tuple:
+    """
+    Shape of a variable at the maximum dimensions found in preprocessing
+
+    Parameters
+    ----------
+    var_info : VariableInfo
+        contains the dimension names and group path of the variable
+    max_dims : dict
+        dictionary of maximum dimensions found during preprocessing
+
+    Returns
+    -------
+    tuple
+        size of each of the variable's dimensions
+    """
+    return tuple(resolve_dim(max_dims, var_info.group_path, dim) for dim in var_info.dim_order)
+
+
+def missing_var_data(var_info, max_dims: dict) -> np.ndarray:
+    """
+    Creates the data for a variable which a granule does not contain. Uses the
+    variable's fill value or, if it has none, the netCDF default for its type.
+
+    The array must have the variable's own type, because in multi-core mode the
+    write process reads the shared memory as that type.
+
+    Parameters
+    ----------
+    var_info : VariableInfo
+        contains the type, fill value, and dimensions of the variable
+    max_dims : dict
+        dictionary of maximum dimensions found during preprocessing
+
+    Returns
+    -------
+    np.ndarray
+        An ndarray containing only fill values
+    """
+    datatype = np.dtype(var_info.datatype)
+    fill_value = var_info.fill_value
+
+    if fill_value is None:
+        fill_value = nc.default_fillvals.get(datatype.str[1:], 0)
+
+    return np.full(max_var_shape(var_info, max_dims), fill_value, dtype=datatype)
 
 
 def resize_var(var: nc.Variable, var_info, max_dims: dict) -> np.ndarray:

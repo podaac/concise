@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 ### Fixed
 - [issue #169] (https://github.com/podaac/concise/issues/169: Fixed crash when merging granules that contain variable-length (VLType) variables such as variable-length strings.
+- [issue #177](https://github.com/podaac/concise/issues/177): Fixed invalid values, or a crash, when merging granules where a variable is missing from some of them.
 
 
 ## [0.11.0]
